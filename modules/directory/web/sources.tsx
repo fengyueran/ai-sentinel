@@ -30,7 +30,7 @@ export async function loader({ request }: { request: Request }) {
 export function meta() {
   return pageMeta({
     title: "信源导航",
-    description: `${SITE.name} 精选 AI 信源导航：收录 800+ 个已评级 AI 网站、官方博客、独立作者、评测平台与工具，一键直达原站。`,
+    description: `${SITE.name} 精选 AI 信源导航：收录 900+ 个已评级 AI 网站、官方博客、独立作者、评测平台与工具，一键直达原站。`,
     path: "/directory",
   });
 }
@@ -48,7 +48,8 @@ function starBadgeClass(stars: number): string {
   if (stars >= 5) return "bg-amber-soft text-amber-ink border-amber/30";
   if (stars === 4) return "bg-accent-soft text-accent-ink border-accent/25";
   if (stars === 3) return "bg-well text-ink-2 border-line";
-  if (stars > 0) return "bg-well text-ink-3 border-line";
+  if (stars === 2) return "bg-well text-ink-3 border-line";
+  if (stars === 1) return "bg-hot-soft text-hot border-hot/25";
   return "bg-bg-sunk text-ink-4 border-dashed border-line";
 }
 
@@ -56,9 +57,9 @@ const STAR_OPTIONS: Array<{ stars: number; label: string; badge: string }> = [
   { stars: 5, label: "5★ 核心入口", badge: "★★★★★" },
   { stars: 4, label: "4★ 高价值补充", badge: "★★★★" },
   { stars: 3, label: "3★ 深度参考", badge: "★★★" },
-  { stars: 2, label: "2★ 移出导航（≤2星删除）", badge: "★★" },
-  { stars: 1, label: "1★ 移出导航（≤2星删除）", badge: "★" },
-  { stars: 0, label: "0★ 移出导航（删除）", badge: "0★" },
+  { stars: 2, label: "2★ 低优先级", badge: "★★" },
+  { stars: 1, label: "1★ 避免行动", badge: "★" },
+  { stars: 0, label: "0★ 移出导航（未定级/排除）", badge: "0★" },
 ];
 
 function StarPicker({
@@ -194,7 +195,15 @@ function TopPortalCard({
             />
           </span>
         </div>
-        <p className="mt-2 line-clamp-3 flex-1 text-[12.5px] leading-[1.65] text-ink-2">{portal.value}</p>
+        {portal.author && (
+          <div className="mt-1 flex items-center gap-1 text-[11.5px] text-ink-3">
+            <span className="text-ink-4">出品/作者：</span>
+            <span className="font-semibold text-ink-2 truncate">{portal.author}</span>
+          </div>
+        )}
+        <p className="mt-1.5 line-clamp-3 flex-1 text-[12.5px] leading-[1.65] text-ink-2">
+          {portal.description || portal.value}
+        </p>
         {portal.limitation && (
           <p className="mt-2 border-t border-line-soft pt-2 line-clamp-2 text-[11.5px] leading-[1.55] text-ink-4">
             边界：{portal.limitation}
@@ -275,7 +284,20 @@ function SourceEntryCard({
               {entry.name}
             </span>
           </div>
-          <p className="mt-1.5 line-clamp-3 flex-1 text-[12.5px] leading-[1.65] text-ink-3">{entry.advice}</p>
+          {entry.author && (
+            <div className="mt-1 flex items-center gap-1 text-[11.5px] text-ink-3">
+              <span className="text-ink-4">出品/作者：</span>
+              <span className="font-semibold text-ink-2 truncate">{entry.author}</span>
+            </div>
+          )}
+          <p className="mt-1.5 line-clamp-3 flex-1 text-[12.5px] leading-[1.65] text-ink-2">
+            {entry.description || entry.advice}
+          </p>
+          {entry.description && entry.advice && entry.advice !== entry.description && (
+            <div className="mt-2 line-clamp-2 border-t border-line-soft pt-1.5 text-[11.5px] leading-[1.55] text-ink-4">
+              <span className="font-medium text-ink-3">定位：</span>{entry.advice}
+            </div>
+          )}
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-line-soft pt-2.5 text-[11.5px] text-ink-4">
             <span className="mono min-w-0 truncate">{entry.domain ?? "直达链接"}</span>
             <span className="inline-flex shrink-0 items-center gap-1 font-medium text-ink-3 group-hover:text-accent">
@@ -296,7 +318,20 @@ function SourceEntryCard({
       {header}
       <div className="mt-2.5 flex flex-1 flex-col">
         <span className="break-words text-[15px] font-bold leading-snug text-ink">{entry.name}</span>
-        <p className="mt-1.5 line-clamp-3 flex-1 text-[12.5px] leading-[1.65] text-ink-3">{entry.advice}</p>
+        {entry.author && (
+          <div className="mt-1 flex items-center gap-1 text-[11.5px] text-ink-3">
+            <span className="text-ink-4">出品/作者：</span>
+            <span className="font-semibold text-ink-2 truncate">{entry.author}</span>
+          </div>
+        )}
+        <p className="mt-1.5 line-clamp-3 flex-1 text-[12.5px] leading-[1.65] text-ink-2">
+          {entry.description || entry.advice}
+        </p>
+        {entry.description && entry.advice && entry.advice !== entry.description && (
+          <div className="mt-2 line-clamp-2 border-t border-line-soft pt-1.5 text-[11.5px] leading-[1.55] text-ink-4">
+            <span className="font-medium text-ink-3">定位：</span>{entry.advice}
+          </div>
+        )}
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-line-soft pt-2.5 text-[11.5px] text-ink-4">
           <span>无独立网页（公众号/多平台）</span>
           <button
@@ -389,7 +424,7 @@ export default function SourcesDirectoryPage() {
         }
         return e;
       })
-      .filter((e) => e.stars > 2);
+      .filter((e) => e.stars > 0);
   }, [entries, starOverrides]);
 
   const effectiveStarCounts = useMemo(() => {
@@ -409,7 +444,7 @@ export default function SourcesDirectoryPage() {
         }
         return p;
       })
-      .filter((p) => p.stars > 2);
+      .filter((p) => p.stars > 0);
   }, [topPortals, starOverrides]);
 
   const entryById = useMemo(() => new Map(allEntries.map((e) => [e.id, e])), [allEntries]);
@@ -426,9 +461,12 @@ export default function SourcesDirectoryPage() {
       if (starFilter === "5" && e.stars !== 5) return false;
       if (starFilter === "4" && e.stars !== 4) return false;
       if (starFilter === "3" && e.stars !== 3) return false;
+      if (starFilter === "2" && e.stars !== 2) return false;
+      if (starFilter === "1" && e.stars !== 1) return false;
+      if (starFilter === "below3" && e.stars >= 3) return false;
       if (categoryFilter !== "all" && e.category !== categoryFilter) return false;
       if (q) {
-        const hay = `${e.name} ${e.domain ?? ""} ${e.category} ${e.advice}`.toLowerCase();
+        const hay = `${e.name} ${e.author ?? ""} ${e.domain ?? ""} ${e.category} ${e.description ?? ""} ${e.advice}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -461,7 +499,7 @@ export default function SourcesDirectoryPage() {
         <div className="mt-4 flex flex-wrap items-baseline gap-x-6 gap-y-2 border-b border-line pb-4">
           <span className="flex items-baseline gap-1.5">
             <span className="mono text-[22px] font-semibold text-ink">{allEntries.length}</span>
-            <span className="text-[12px] text-ink-4">精选信源（3★及以上）</span>
+            <span className="text-[12px] text-ink-4">已评级信源（1★~5★）</span>
           </span>
           <span className="flex items-baseline gap-1.5">
             <span className="mono text-[22px] font-semibold text-accent-ink">{directUrlCount}</span>
@@ -478,6 +516,12 @@ export default function SourcesDirectoryPage() {
           <span className="flex items-baseline gap-1.5">
             <span className="mono text-[22px] font-semibold text-ink-2">{effectiveStarCounts["3"] ?? 0}</span>
             <span className="text-[12px] text-ink-4">3★ 深度参考</span>
+          </span>
+          <span className="flex items-baseline gap-1.5">
+            <span className="mono text-[22px] font-semibold text-ink-3">
+              {(effectiveStarCounts["2"] ?? 0) + (effectiveStarCounts["1"] ?? 0)}
+            </span>
+            <span className="text-[12px] text-ink-4">3★以下低优</span>
           </span>
           <span className="flex items-baseline gap-1.5">
             <span className="mono text-[22px] font-semibold text-ok-ink">{enabledCount}</span>
@@ -620,10 +664,17 @@ export default function SourcesDirectoryPage() {
           <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-3">
             <span className="mr-1 text-[12px] text-ink-4">优先级：</span>
             {[
-              { key: "all", label: "全部精选", count: allEntries.length },
+              { key: "all", label: "全部已评级", count: allEntries.length },
               { key: "5", label: "★★★★★ 核心入口", count: effectiveStarCounts["5"] ?? 0 },
               { key: "4", label: "★★★★ 高价值补充", count: effectiveStarCounts["4"] ?? 0 },
               { key: "3", label: "★★★ 深度参考", count: effectiveStarCounts["3"] ?? 0 },
+              { key: "2", label: "★★ 低优先级", count: effectiveStarCounts["2"] ?? 0 },
+              { key: "1", label: "★ 避免行动", count: effectiveStarCounts["1"] ?? 0 },
+              {
+                key: "below3",
+                label: "3★ 以下全部",
+                count: (effectiveStarCounts["2"] ?? 0) + (effectiveStarCounts["1"] ?? 0),
+              },
             ].map((item) => {
               const active = starFilter === item.key;
               return (

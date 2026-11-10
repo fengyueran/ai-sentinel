@@ -2,6 +2,8 @@ export interface DirectoryTopPortal {
   rank: number;
   id: string;
   name: string;
+  author?: string;
+  description?: string;
   url: string;
   domain: string;
   category: string;
@@ -16,6 +18,8 @@ export interface DirectoryEntry {
   id: string;
   rank: number;
   name: string;
+  author?: string;
+  description?: string;
   url: string | null;
   domain: string | null;
   category: string;

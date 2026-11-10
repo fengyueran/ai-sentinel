@@ -6,6 +6,7 @@ import type { DirectoryCategoryCount, DirectoryEntry, DirectoryResponse, Directo
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SOURCES_MD = path.join(ROOT, "docs/sources-archive/ai-sources.md");
 const REGISTRY_JSON = path.join(ROOT, "docs/sources-archive/ai-source-registry.json");
+const PROFILES_JSON = path.join(ROOT, "modules/directory/data/source_profiles.json");
 
 interface RegistryEvidence {
   title?: string;
@@ -20,6 +21,12 @@ interface RegistryRecord {
   };
 }
 
+interface SourceProfile {
+  author?: string;
+  description?: string;
+  advice?: string;
+}
+
 interface ParsedArchive {
   totalRecords: number;
   topMeta: Map<number, { value: string; limitation: string; url: string }>;
@@ -27,6 +34,8 @@ interface ParsedArchive {
     id: string;
     rank: number;
     name: string;
+    author: string;
+    description: string;
     url: string | null;
     domain: string | null;
     category: string;
@@ -125,6 +134,18 @@ function parseArchive(): ParsedArchive {
     }
   }
 
+  const profileMap = new Map<string, SourceProfile>();
+  if (existsSync(PROFILES_JSON)) {
+    try {
+      const data = JSON.parse(readFileSync(PROFILES_JSON, "utf8")) as Record<string, SourceProfile>;
+      for (const [k, v] of Object.entries(data)) {
+        profileMap.set(k, v);
+      }
+    } catch {
+      // ignore JSON parse error
+    }
+  }
+
   const rawEntries: ParsedArchive["rawEntries"] = [];
   const rowRegex = /^\|\s*<a id="([^"]+)"><\/a>(\d+)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|$/gm;
   for (const m of md.matchAll(rowRegex)) {
@@ -141,10 +162,16 @@ function parseArchive(): ParsedArchive {
     const name = cleanText(nameMatch ? nameMatch[1]! : nameCol);
     const url = extractUrl(nameCol, evCol, regMap.get(id));
 
+    const prof = profileMap.get(id);
+    const author = prof?.author ?? "";
+    const description = prof?.description ?? advice;
+
     rawEntries.push({
       id,
       rank,
       name,
+      author,
+      description,
       url,
       domain: domainOf(url),
       category,
@@ -201,8 +228,8 @@ export async function loadDirectory(): Promise<DirectoryResponse> {
   for (const e of rawEntries) {
     const override = starOverrides[e.id] ?? (e.rank ? starOverrides[String(e.rank)] : undefined);
     const effectiveStars = typeof override === "number" ? Math.max(0, Math.min(5, Math.round(override))) : e.stars;
-    // 两星及以下的源全部删除/不展示（保留 3★ 及以上高价值精选信源；降级为 ≤2 星亦视为移出导航）
-    if (effectiveStars <= 2) continue;
+    // 过滤掉 0 星（未定级/排除项），保留 1★ ~ 5★ 全部已评级信源（含三星以下的 1★、2★）
+    if (effectiveStars <= 0) continue;
 
     const dbMatch = dbByCatalogId.get(e.id) ?? dbByName.get(normName(e.name));
     const collected = Boolean(dbMatch);
@@ -235,6 +262,8 @@ export async function loadDirectory(): Promise<DirectoryResponse> {
         rank: e.rank,
         id: e.id,
         name: e.name,
+        author: e.author,
+        description: e.description,
         url,
         domain: domainOf(url) ?? "",
         category: e.category,
