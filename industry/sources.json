@@ -4625,6 +4625,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
+        "社区",
         "行业动态"
       ],
       "site_fulltext": false,
@@ -4709,6 +4710,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
+        "社区",
         "官方"
       ],
       "site_fulltext": false,
@@ -4730,6 +4732,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
+        "社区",
         "官方"
       ],
       "site_fulltext": false,
@@ -4814,6 +4817,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
+        "社区",
         "官方"
       ],
       "site_fulltext": false,
@@ -4835,6 +4839,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
+        "社区",
         "官方"
       ],
       "site_fulltext": false,
@@ -8640,6 +8645,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
+        "社区",
         "社区与项目发现"
       ],
       "site_fulltext": false,
@@ -12545,6 +12551,7 @@
       "participation_mode": "editorial",
       "interval_minutes": 180,
       "tags": [
+        "社区",
         "社区与项目发现"
       ],
       "site_fulltext": false,
@@ -16117,6 +16124,144 @@
       "interval_minutes": 180,
       "tags": [
         "身份或入口待核"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false
+    },
+    {
+      "id": "rss-community-v2ex-ai",
+      "name": "V2EX - AI",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.v2ex.com/feed/ai.xml",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "社区"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-community-v2ex-openai",
+      "name": "V2EX - OpenAI",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.v2ex.com/feed/openai.xml",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": "openai",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "社区"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-community-v2ex-nlp",
+      "name": "V2EX - NLP & 机器学习",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.v2ex.com/feed/nlp.xml",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": [
+        "社区"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "rss-community-nodeseek",
+      "name": "NodeSeek",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://rss.nodeseek.com/",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": [
+        "社区"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": true
+    },
+    {
+      "id": "web-community-jike-ai",
+      "name": "即刻 - AI 探索与产品思考",
+      "kind": "web_list",
+      "config": {
+        "url": "https://web.okjike.com/topic/54dc8e64e4b0253457a6e1f0"
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "社区"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false
+    },
+    {
+      "id": "web-community-jike-aigc",
+      "name": "即刻 - AIGC 探索",
+      "kind": "web_list",
+      "config": {
+        "url": "https://web.okjike.com/topic/622830f882a176001713dca7"
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "社区"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false,
+      "enabled": false
+    },
+    {
+      "id": "web-community-waytoagi",
+      "name": "WaytoAGI 通往 AGI 之路",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.waytoagi.com/"
+      },
+      "tier": "T2",
+      "owner_entity_id": null,
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": [
+        "社区"
       ],
       "site_fulltext": false,
       "syndicate_fulltext": false,
