@@ -1108,6 +1108,11 @@
 | <a id="discovery-506e2ded1edb"></a>1041 | Greg (本段身份待核)                                                                                     | 身份或入口待核         | 已合并 → #383 (@gdb)          | 经视频画面 105s~109s（紧随 Sam Altman @sama 之后的白板与卡片）复核，实为 OpenAI 联合创始人兼总裁 Greg Brockman (@gdb)；已在原目录 [author-009](ai-sources.md#completion-author-009) 建档并完成评分，不再重复列出。 | [原始记录](https://www.douyin.com/video/7539910466732576057)；[核验证据](ai-sources-evidence.md#completion-discovery-506e2ded1edb) |
 | <a id="discovery-c247258e4ad1"></a>1042 | [有点意思（有点Yi思的重复发现）](https://www.xiaoyuzhoufm.com/podcast/69ae8553130c35a426beb50a)                 | 播客与访谈           | 已合并 → #724 (有点Yi思)       | 已逐帧核对两条原推荐：7651969832154595163的84秒与7670121858364083466的85秒均展示同一有点Yi思节目卡，名称、蓝灰Logo、晶晶-子心及简介一致。合并至discovery-9bb06ba139a4，不作为第二个独立信源评分。 | [原始记录](https://www.douyin.com/video/7651969832154595163)；[核验证据](ai-sources-evidence.md#completion-discovery-c247258e4ad1) |
 
+|          <a id="community-v2ex-ai"></a>1043 | [V2EX - AI & 独立开发社区](https://www.v2ex.com/go/ai)                                            | 社区与项目发现         | ★★★★                     | 老牌中文技术社区，AI、OpenAI、NLP 与独立开发出海讨论质量高，偏严肃工程与产品落地实操。 | [审读入口](https://www.v2ex.com/go/ai) |
+|          <a id="community-nodeseek"></a>1044 | [NodeSeek](https://www.nodeseek.com/)                                                             | 社区与项目发现         | ★★★★                     | 极客与玩机社区，涵盖大模型 API 部署、One API / New API 搭建与开源模型服务器租用实战。 | [审读入口](https://www.nodeseek.com/) |
+|          <a id="community-jike-ai"></a>1045 | [即刻 - AI 探索与产品思考](https://web.okjike.com/topic/54dc8e64e4b0253457a6e1f0)                  | 社区与项目发现         | ★★★★                     | 国内 AI 产品经理、独立开发者与重度玩家聚集地，提供第一手新产品体验、新工作流与趋势探讨。 | [审读入口](https://web.okjike.com/topic/54dc8e64e4b0253457a6e1f0) |
+|          <a id="community-waytoagi"></a>1046 | [WaytoAGI 通往 AGI 之路](https://www.waytoagi.com/)                                                | 社区与项目发现         | ★★★★                     | 国内最大的平民化 AGI 知识库与综合社群，系统化整理小白到进阶工作流与 Prompt 实践。 | [审读入口](https://www.waytoagi.com/) |
+
 <!-- END MERGED SOURCE REGISTRY -->
 
 ## 分类统计与评级分布
