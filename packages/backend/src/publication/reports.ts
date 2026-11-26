@@ -24,6 +24,8 @@ interface ReportRow {
 
 interface Availability {
   available: boolean;
+  suppressOriginal: boolean;
+  revision: number;
   /** The article's public summary, for issues saved before summaries were frozen into them. */
   summary: string | null;
   firstParty: boolean;
@@ -37,10 +39,10 @@ interface Availability {
 async function availability(ids: string[]): Promise<Map<string, Availability>> {
   const out = new Map<string, Availability>();
   if (ids.length === 0) return out;
-  const rows = await sql<{ id: string; available: boolean; summary: string | null; first_party: boolean; source_id: string; source_name: string | null; icon_url: string | null; story_id: string | null; at: Date | null }[]>`
-    SELECT p.article_id AS id, (${listedCondition(new Date())}) AS available, p.summary, (s.tier = 'T1') AS first_party, p.source_id, s.name AS source_name, s.icon_url,
+  const rows = await sql<{ id: string; available: boolean; suppress_original: boolean; revision: number; summary: string | null; first_party: boolean; source_id: string; source_name: string | null; icon_url: string | null; story_id: string | null; at: Date | null }[]>`
+    SELECT p.article_id AS id, (${listedCondition(new Date())}) AS available, p.suppress_original, a.revision, p.summary, (s.tier = 'T1') AS first_party, p.source_id, s.name AS source_name, s.icon_url,
       live_st.public_id::text AS story_id, coalesce(p.published_at, p.discovered_at) AS at
-    FROM publications p LEFT JOIN sources s ON s.id = p.source_id
+    FROM publications p JOIN articles a ON a.id = p.article_id LEFT JOIN sources s ON s.id = p.source_id
     LEFT JOIN LATERAL (
       WITH RECURSIVE chain AS (
         SELECT id, public_id, merged_into FROM stories WHERE id = p.story_id
@@ -53,6 +55,8 @@ async function availability(ids: string[]): Promise<Map<string, Availability>> {
   for (const r of rows) {
     out.set(r.id, {
       available: r.available,
+      suppressOriginal: r.suppress_original,
+      revision: r.revision,
       summary: r.summary,
       firstParty: r.first_party,
       sourceId: r.source_id,
@@ -367,6 +371,14 @@ function issueAvailability(c: Record<string, any>): Promise<Map<string, Availabi
   return availability([...new Set(rawItems.map((i) => i.itemId).filter(Boolean))]);
 }
 
+function visibleFlashes(content: Record<string, any>, avail: Map<string, Availability>): Record<string, any>[] {
+  return (content.flashes ?? []).filter((flash: Record<string, any>) => {
+    if (typeof flash.sourceRevision !== "number") return true;
+    const live = avail.get(flash.itemId);
+    return live?.available && !live.suppressOriginal && live.revision === flash.sourceRevision;
+  });
+}
+
 /**
  * An issue's citations as its page shows them, and the one it leads with: the item it names (an issue composed
  * by rule records it), or the one standing in for it once withdrawn (issueLead); an earlier daily's written
@@ -384,7 +396,7 @@ function issueAsShown(kind: ReportKind, c: Record<string, any>, avail: Map<strin
   const highlights = highlightIds.length
     ? highlightIds.map((id) => highlightable.find((x: ReportCitation) => x.itemId === id)).filter((x): x is ReportCitation => !!x)
     : all.slice(0, 3);
-  const flashes: ReportCitation[] = (c.flashes ?? []).map(cite);
+  const flashes = visibleFlashes(c, avail).map(cite);
   const gone = goneIn(avail);
   const hasCitedLead = !!c.leadItemId || !!writtenLeadId(c, kind === "daily" ? "daily" : "periodic");
   const named = hasCitedLead ? issueLead(c, kind === "daily" ? "daily" : "periodic", gone) : null;
@@ -583,7 +595,7 @@ export async function dailyWithNotes(date: string | "latest") {
           attribution: attribution(i.itemId ? itemUrl(i.itemId) : url),
         })),
       })),
-      flashes: (c.flashes ?? []).filter(ok).map((i: any) => ({
+      flashes: visibleFlashes(c, avail).filter(ok).map((i) => ({
         id: i.itemId ? String(i.itemId) : null,
         title: String(i.title),
         source: sourceOf(i),

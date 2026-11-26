@@ -12,7 +12,9 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { analyzeArticle, buildMaterial, loadAnalyzeInput, normalizeAnalysis, normalizeStructure, runAnalysis, selectionThreshold, StructureSchema, type AnalyzeInputArticle, UNDERSTAND_FLOOR } from "@aihot/backend/editorial/analyze";
 import { createSource, updateSource } from "@aihot/backend/admin/sources";
+import { contentChain } from "@aihot/backend/admin/content";
 import { processArticle, queueProcessing } from "@aihot/backend/jobs/content";
+import { installModules } from "@aihot/backend/modules";
 import { isPoolEligible } from "@aihot/backend/publication/rules";
 import { getBoss, QUEUES, stopBoss } from "@aihot/backend/jobs/queue";
 import { compactAnswerFirstSummary, enforceIdentity, MAX_BODY_CHARS, parseTranslateOutput } from "@aihot/backend/editorial/writing";
@@ -27,7 +29,7 @@ const CLASSED_SOURCE = `test-analyze-classed-${T}`;
 
 interface Req { step: AnalysisStep; marker: string; user: string }
 const requests: Req[] = [];
-const MARKERS = ["CLEAR", "RESCUE", "LOW", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT"];
+const MARKERS = ["CLEAR", "RESCUE", "LOW", "OFFTOPIC", "BARE", "VAGUE", "THIN", "SENSITIVE", "推文", "WORDY", "REFUSAL", "RENUMBER", "UNMENDED", "ECOSYS", "BAD_STRUCT", "ATTENTION"];
 // The scores sit a few points around the pack's T1 threshold and understand floor, so each case means
 // the same after a site recalibrates them: selected when the two add up to 2 × T1, written like a
 // selected item when they add up to more than 2 × FLOOR, translated otherwise.
@@ -39,7 +41,7 @@ const [CLASS, CLASS_FLOOR] = Object.entries(SELECTION.classes).map(([key, c]) =>
 const scoreAnswers: Record<string, number[]> = {
   CLEAR: [T1 + 3, T1 - 1], RESCUE: [FLOOR + 1, FLOOR], LOW: [FLOOR, FLOOR - 1], THIN: [T1, T1], SENSITIVE: [T1, T1], 推文: [FLOOR, FLOOR],
   BARE: [FLOOR - 2, FLOOR - 4], VAGUE: [T1, T1 + 2], WORDY: [T1, T1], REFUSAL: [T1, T1], RENUMBER: [T1, T1], UNMENDED: [T1, T1],
-  ECOSYS: [CLASS_FLOOR, CLASS_FLOOR - 1],
+  ECOSYS: [CLASS_FLOOR, CLASS_FLOOR - 1], ATTENTION: [T1 - 5, T1 - 4],
 };
 
 const WORDY = ["WORDY", "REFUSAL", "RENUMBER", "UNMENDED"];
@@ -109,6 +111,24 @@ const calls = (marker: string) => requests.filter((r) => r.marker === marker).ma
 const row = async (id: string) =>
   (await sql<{ selected: boolean; relevance: string; score: string | null; title_zh: string; reason_zh: string | null; category: string | null; tags: string[]; subjects: string[]; receipt_ids: string[]; output: Record<string, any> }[]>`
     SELECT selected, relevance, score, title_zh, reason_zh, category, tags, subjects, receipt_ids, output FROM analyses WHERE article_id = ${id} ORDER BY id DESC LIMIT 1`)[0]!;
+
+test("editorial attention can nominate a report while preserving the AI score", async (t) => {
+  installModules([{
+    name: "attention-fixture",
+    editorialAttention: async () => ({ bonus: 5, details: [{ id: "workflow", name: "Workflow changes", evidence: "a lab released a model" }] }),
+  }]);
+  t.after(() => installModules([]));
+  const id = await article("ATTENTION");
+  const result = await analyzeArticle(id);
+  assert.equal(result?.output?.selected, true);
+  assert.equal(result?.output?.score, T1 - 5);
+  const analysis = await row(id);
+  assert.equal(analysis.selected, true);
+  assert.deepEqual(analysis.output.scores, [T1 - 5, T1 - 4]);
+  assert.equal(analysis.output.attention?.bonus, 5);
+  assert.equal((await contentChain(id))?.analyses[0]?.attention?.details?.[0]?.name, "Workflow changes");
+  assert.ok(calls("ATTENTION").includes("understand"));
+});
 
 test("a selected item: prefilter, two scores, the content understanding and the structure", async () => {
   assert.ok(FLOOR >= 4 && FLOOR < T1 && T1 <= 97, "the cases need the understand floor below the T1 threshold, and a few points either side");

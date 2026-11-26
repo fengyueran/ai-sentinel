@@ -17,7 +17,7 @@ import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { SELECTION } from "@aihot/industry/selection";
 import { ITEM_COPY } from "@aihot/site";
 import { sql } from "../db.ts";
-import { editorialPolicy } from "../modules.ts";
+import { editorialPolicy, serverModules, type EditorialAttention } from "../modules.ts";
 import { chatJson, MODELS, type ContentPart } from "../providers/llm.ts";
 import { completeReceipt, failedReceiptId, failureKind, providerContentRefused } from "../providers/receipts.ts";
 import { collapseWhitespace } from "../lib/text.ts";
@@ -194,6 +194,7 @@ export function normalizeStructure(data: z.infer<typeof StructureSchema>, a: Ana
 }
 
 export interface AnalysisRun {
+  attention?: EditorialAttention | null;
   /** Absent when there is nothing to judge yet: only a title, and no displayable original post. */
   prefilter: { label: "PASS" | "BLOCK" | "UNKNOWN"; reason: string; model: string; receiptId: number; reused: boolean } | null;
   /**
@@ -478,6 +479,28 @@ export function scoresSelect(scores: AnalysisRun["scores"], threshold = scores?.
   return sum !== null && threshold !== null && sum >= threshold * SCORE_CALLS;
 }
 
+function attentionSelect(scores: AnalysisRun["scores"], attention: AnalysisRun["attention"]): boolean {
+  return scoresSelect(scores, scores ? scores.threshold - (attention?.bonus ?? 0) : null);
+}
+
+async function runAttention(a: AnalyzeInputArticle, opts: StepOpts): Promise<EditorialAttention | null> {
+  const match = serverModules().find((m) => m.editorialAttention)?.editorialAttention;
+  if (!match) return null;
+  let result: EditorialAttention | null;
+  try {
+    result = await match(a, opts);
+  } catch (error) {
+    const failure = failureKind(error);
+    if (failure === "other" || shutdownSignal.signal.aborted) throw error;
+    console.warn(JSON.stringify({ level: "warn", msg: "editorial attention unavailable", articleId: a.id, failure }));
+    return null;
+  }
+  if (result && (!Number.isInteger(result.bonus) || result.bonus < 0 || result.bonus > 100)) {
+    throw new Error("Invalid editorial attention bonus");
+  }
+  return result;
+}
+
 /** Runs the steps on the material as it is (or reuses their receipts) without writing business results. */
 export async function runAnalysis(a: AnalyzeInputArticle, opts: StepOpts = {}): Promise<AnalysisRun> {
   checkAnalysisRunning();
@@ -506,13 +529,14 @@ export async function runAnalysis(a: AnalyzeInputArticle, opts: StepOpts = {}): 
     }
     if ("error" in s) throw s.error;
     const sum = scoreSum(scores);
-    const near = scoresSelect(scores) || (sum !== null && sum > UNDERSTAND_FLOOR * SCORE_CALLS);
+    const attention = sum !== null && s.value.scope === "single" ? await runAttention(a, opts) : null;
+    const near = attentionSelect(scores, attention) || (sum !== null && sum > UNDERSTAND_FLOOR * SCORE_CALLS);
     // Writing checks the material itself and is never handed the structure's fact: given those
     // extracted conclusions, it rewrote copy that had been right.
     const understood = !original && near ? await runUnderstand(a, opts) : undefined;
     if (failClosedRefusal && understood === null) {
       return {
-        prefilter,
+        prefilter, attention,
         scores,
         writing: { kind: "none", model: null, titleZh: "", summaryZh: "", reasonZh: null, understandRefused: true, receiptIds: [], reused: false },
         structure: s.value,
@@ -522,7 +546,7 @@ export async function runAnalysis(a: AnalyzeInputArticle, opts: StepOpts = {}): 
       ? { kind: "verbatim", model: null, titleZh: original.title, summaryZh: original.summary ?? "", reasonZh: null, receiptIds: [], reused: true }
       : await mendWording(a, understood ?? (await runSummarize(a, opts)), opts);
     const writing = understood === null ? { ...baseWriting, understandRefused: true } : baseWriting;
-    return { prefilter, scores, writing, structure: s.value };
+    return { prefilter, scores, writing, structure: s.value, attention };
   } finally {
     // A score/writing error or deploy must not let the job finish while a paid structure request
     // still owns a response. It settles and stores its receipt before shutdown can close the DB.
@@ -540,7 +564,7 @@ export function normalizeAnalysis(run: AnalysisRun) {
   const values = run.scores && !run.scores.refused ? run.scores.values : null;
   const score = shownScore(run.scores);
   const threshold = run.scores?.threshold ?? null;
-  const selected = relevance === "pass" && scoresSelect(run.scores);
+  const selected = relevance === "pass" && attentionSelect(run.scores, run.attention);
   const subjects = run.structure?.subjects ?? [];
   const tags = [...(run.structure?.tags ?? [])];
   for (const s of subjects) {
@@ -644,7 +668,7 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
   }
   const receiptIds = [
     ...(run.prefilter ? [run.prefilter.receiptId] : []), ...(run.scores?.receiptIds ?? []), ...(run.writing?.receiptIds ?? []),
-    ...(run.structure ? [run.structure.receiptId] : []), ...reviewReceipts,
+    ...(run.structure ? [run.structure.receiptId] : []), ...(run.attention?.receiptIds ?? []), ...reviewReceipts,
   ];
   const w = run.writing;
   const detail = {
@@ -658,6 +682,10 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
     ...(out.suppressOriginal ? { suppressOriginal: true } : {}),
     ...(out.withdrawn ? { withdrawn: true } : {}),
     ...(reviewMeta ? { review: reviewMeta } : {}),
+    ...(run.attention && (run.attention.bonus || run.attention.details?.length) && out.score !== null
+      && out.relevance === "pass" && !out.suppressOriginal && !out.withdrawn && !contentRefused
+      ? { attention: { bonus: run.attention.bonus, effectiveScore: Math.min(100, out.score + run.attention.bonus), details: run.attention.details } }
+      : {}),
   };
   const committed = await sql.begin(async (tx) => {
     const [current] = await tx<{ revision: number }[]>`SELECT revision FROM articles WHERE id = ${articleId} FOR UPDATE`;
@@ -676,6 +704,7 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
     }
     return { analysisId: row!.id, stale };
   });
-  const reused = (run.prefilter?.reused ?? true) && (run.scores?.reused ?? true) && (w?.reused ?? true) && (run.structure?.reused ?? true) && reviewReused;
+  const reused = (run.prefilter?.reused ?? true) && (run.scores?.reused ?? true) && (w?.reused ?? true)
+    && (run.structure?.reused ?? true) && (run.attention?.reused ?? true) && reviewReused;
   return { analysisId: committed.analysisId, stale: committed.stale, output: out, receiptIds, reused };
 }

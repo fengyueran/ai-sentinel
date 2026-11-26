@@ -8,6 +8,7 @@ import type { z } from "zod";
 import type { MentionTarget } from "@aihot/contracts/mentions";
 import type { Brand } from "@aihot/contracts/site";
 import type { Db } from "./db.ts";
+import type { AnalyzeInputArticle } from "./editorial/input.ts";
 import type { QueueOptions } from "./jobs/queue.ts";
 import type { Finding, FollowUp } from "./notify/feishu.ts";
 import type { ContentPart } from "./providers/llm.ts";
@@ -169,6 +170,20 @@ export interface Previewer {
   actor: string;
 }
 
+export interface EditorialAttention {
+  bonus: number;
+  details?: readonly { id: string; name: string; evidence: string }[];
+  receiptIds?: number[];
+  reused?: boolean;
+}
+
+export interface DailyFlashCandidate {
+  articleId: string;
+  analysisId: number;
+  title: string;
+  priority: number;
+}
+
 export interface ServerModule {
   /** Its folder under modules/. */
   name: string;
@@ -262,6 +277,10 @@ export interface ServerModule {
   feedbackPages?: readonly string[];
   /** Publication suitability review before analysis, translation or event digests are stored (editorial/analyze.ts, editorial/translate.ts, events/digest.ts). */
   editorial?: EditorialPolicy;
+  /** Adds to the admission score of a scored report without changing its displayed AI score. */
+  editorialAttention?: (input: AnalyzeInputArticle, opts: { attemptTag?: string }) => Promise<EditorialAttention | null>;
+  /** Nominates existing reports for the daily's flashes (reports/edition.ts). */
+  dailyFlashCandidates?: (window: { start: Date; end: Date }) => Promise<readonly DailyFlashCandidate[]>;
 }
 
 export interface EditorialFact {

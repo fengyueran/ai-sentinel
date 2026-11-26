@@ -16,7 +16,7 @@ import { chatJson } from "../providers/llm.ts";
 import { completeReceipt } from "../providers/receipts.ts";
 import { shutdownSignal } from "../jobs/queue.ts";
 import { emit } from "../modules.ts";
-import { arrangeDaily, candidates, dailyEdition, dailyPicks, periodEntries, sectionKeyOf, SECTIONS, type Candidate, type EditionEntry } from "./edition.ts";
+import { arrangeDaily, candidates, dailyEdition, dailyPicks, FLASH_ENTRIES, moduleDailyFlashes, periodEntries, sectionKeyOf, SECTIONS, type Candidate, type EditionEntry } from "./edition.ts";
 
 export const REPORT_VERSION = promptVersion("report-period", "report-period-sections", "report-period-no-sections");
 
@@ -105,9 +105,11 @@ export async function composeDaily(date: string, reason?: string): Promise<{ key
   // Nothing judged in the window is a failure upstream, not a quiet day: the run fails and is caught up later.
   if (edition.entries.length === 0 && edition.stats.judgedReports === 0) throw new Error(`daily ${date}: nothing judged in its window`);
   const issue = arrangeDaily(edition.entries);
+  const additional = await moduleDailyFlashes(date, start, end, [...issue.main, ...issue.flashes]);
+  const flashes = [...issue.flashes.slice(0, FLASH_ENTRIES - additional.length), ...additional];
   const [lead, ...rest] = issue.main;
   const highlights = rest.slice(0, DAILY_HIGHLIGHTS).map((e) => e.entry.itemId);
-  const picks = lead ? await dailyPicks(date, start, end, [...issue.main, ...issue.flashes], DAILY_HIGHLIGHTS - highlights.length) : [];
+  const picks = lead ? await dailyPicks(date, start, end, [...issue.main, ...flashes], DAILY_HIGHLIGHTS - highlights.length) : [];
   const content = {
     date,
     lead: lead
@@ -119,11 +121,12 @@ export async function composeDaily(date: string, reason?: string): Promise<{ key
     sections: SECTIONS
       .map((s) => ({ key: s.key, label: s.label, items: issue.main.filter((e) => sectionKeyOf(e.category) === s.key).map((e) => e.entry) }))
       .filter((s) => s.items.length > 0),
-    flashes: issue.flashes.map((e) => e.entry),
+    flashes: flashes.map((e) => e.entry),
     metrics: dailyMetrics(issue.main),
     windowStart: start.toISOString(),
     windowEnd: end.toISOString(),
-    generator: { version: REPORT_VERSION, ...edition.stats, ...issue.stats },
+    generator: { version: REPORT_VERSION, ...edition.stats, ...issue.stats,
+      ...(additional.length ? { moduleFlashes: additional.length, left: issue.stats.left! + issue.flashes.length + additional.length - flashes.length } : {}) },
   };
   await saveReport("daily", date, start, end, content, reason, []);
   return { key: date, entries: issue.main.length };

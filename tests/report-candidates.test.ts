@@ -3,11 +3,14 @@ import { editionAt, gate, tag } from "./setup.ts";
 // A selected item released across the daily edition time must appear in the next issue exactly once.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { closeDb, sql } from "@aihot/backend/db";
 import { upsertMaterial } from "@aihot/backend/content/materials";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { publishArticle, publishArticleTx } from "@aihot/backend/publication/publish";
+import { loadReport, v1Daily } from "@aihot/backend/publication/reports";
 import { composeDaily } from "@aihot/backend/reports/compose";
+import { installModules } from "@aihot/backend/modules";
 import { candidates } from "@aihot/backend/reports/edition";
 
 const T = tag();
@@ -176,4 +179,51 @@ test("daily composition waits for a pre-cutoff release to commit instead of losi
     commit.open();
     await Promise.allSettled([publication, report]);
   }
+});
+
+test("module candidates reach only the daily flashes and use the current public article", async (t) => {
+  const day = "2020-03-10";
+  const at = editionAt("daily", day, -60);
+  async function candidate(label: string, when: Date) {
+    const articleId = await analyzed(label, when);
+    const [analysis] = await sql<{ id: number }[]>`UPDATE analyses SET score = 3, selected = false
+      WHERE article_id = ${articleId} RETURNING id`;
+    await publishArticle(articleId, { now: when, releasedAt: when });
+    return { articleId, analysisId: analysis!.id, title: "用户报告：模式入口发生变化", priority: 10 };
+  }
+  const low = await candidate("attention-low", at);
+  const duplicate = { ...low, title: "重复候选", priority: 0 };
+  const sameStory = await candidate("attention-same-story", at);
+  const [story] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, 'Workflow change') RETURNING id`;
+  const [left, right] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title) VALUES
+    (${randomUUID()}, ${story!.id}, 'Original report'), (${randomUUID()}, ${story!.id}, 'Another report') RETURNING id`;
+  for (const [report, fact] of [[low, left!], [sameStory, right!]] as const) {
+    await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${fact.id}, ${report.articleId}, 'primary')`;
+    await sql`UPDATE publications SET story_id = ${story!.id}, fact_id = ${fact.id} WHERE article_id = ${report.articleId}`;
+  }
+  const stale = await candidate("attention-stale", at);
+  const outside = await candidate("attention-outside", editionAt("daily", day));
+  const hidden = await candidate("attention-hidden", at);
+  await sql`UPDATE publications SET visibility = 'withdrawn' WHERE article_id = ${hidden.articleId}`;
+  installModules([{
+    name: "attention-fixture",
+    dailyFlashCandidates: async () => [low, duplicate, { ...sameStory, priority: 1 }, { ...stale, analysisId: -1 }, outside, hidden],
+  }]);
+  t.after(() => installModules([]));
+
+  const result = await composeDaily(day);
+  assert.equal(result.entries, 0);
+  const [saved] = await sql<{ content: { flashes: Array<{ itemId: string; title: string; score: number }> } }[]>`
+    SELECT content FROM reports WHERE kind = 'daily' AND key = ${day}`;
+  assert.deepEqual(saved!.content.flashes.map(({ itemId, title, score }) => ({ itemId, title, score })), [
+    { itemId: low.articleId, title: low.title, score: 3 },
+  ]);
+  assert.equal((await loadReport("daily", day))?.flashes[0]?.title, low.title);
+  assert.equal((await v1Daily(day))?.report.flashes[0]?.title, low.title);
+  await sql`UPDATE publications SET suppress_original = true, syndicate = false, body_mode = 'summary' WHERE article_id = ${low.articleId}`;
+  assert.deepEqual((await loadReport("daily", day))?.flashes, []);
+  assert.deepEqual((await v1Daily(day))?.report.flashes, []);
+  await sql`UPDATE articles SET revision = revision + 1 WHERE id = ${low.articleId}`;
+  await sql`UPDATE publications SET suppress_original = false WHERE article_id = ${low.articleId}`;
+  assert.deepEqual((await loadReport("daily", day))?.flashes, [], "a corrected source revision retires the old brief");
 });

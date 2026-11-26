@@ -12,6 +12,7 @@ import { SELECTION } from "@aihot/industry/selection";
 import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { sql } from "../db.ts";
 import { currentSignals } from "../events/hot.ts";
+import { serverModules } from "../modules.ts";
 import { pickRepresentative, representativePriority, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/representative.ts";
 import { factSources } from "../publication/coverage.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition } from "../publication/scope.ts";
@@ -39,6 +40,7 @@ export const sectionKeyOf = (category: string | null) => SECTION_KEY_OF[category
 /** A daily's size: the entries readers get in full, and the one-line flashes after them. */
 export const MAIN_ENTRIES = 12;
 export const FLASH_ENTRIES = 10;
+const MODULE_FLASH_ENTRIES = 2;
 /** No source fills a daily: at most this many main entries lead with the same source. */
 const PER_SOURCE = 2;
 /** A follow-up of a covered event takes a full entry when this many sources carry its new facts. */
@@ -82,6 +84,8 @@ export interface DailyEntry extends ReportEntry {
   followUp?: string;
   /** Carried for its official post and independent coverage, though none of its reports was selected. */
   fillIn?: true;
+  /** The article revision this flash summarizes. */
+  sourceRevision?: number;
 }
 
 /** An entry while its issue is edited: what ranking and the editors need besides what is stored. */
@@ -478,4 +482,46 @@ export function arrangeDaily(entries: EditionEntry[]): { main: EditionEntry[]; f
   }
   const flashes = rest.slice(0, FLASH_ENTRIES);
   return { main, flashes, stats: { roundupsFolded: folded.size, followUpsAsFlashes: live.filter((e) => !full(e)).length, left: rest.length - flashes.length } };
+}
+
+export async function moduleDailyFlashes(
+  date: string, start: Date, end: Date, issue: readonly EditionEntry[],
+): Promise<EditionEntry[]> {
+  const offered = (await Promise.all(serverModules().map((m) => m.dailyFlashCandidates?.({ start, end }) ?? []))).flat();
+  if (!offered.length) return [];
+  const [memory, rows] = await Promise.all([
+    dailyMemory(date),
+    sql<(ReportRow & { analysis_id: number; revision: number })[]>`
+      SELECT ${REPORT_FIELDS}, p.analysis_id, a.revision
+      FROM publications p JOIN sources s ON s.id = p.source_id
+      JOIN articles a ON a.id = p.article_id JOIN analyses an ON an.id = p.analysis_id AND an.input_revision = a.revision
+      LEFT JOIN facts f ON f.id = p.fact_id AND ${ownFactEvidenceCondition()}
+      ${LIVE_STORY_JOIN}
+      WHERE p.article_id = ANY(${offered.map((e) => e.articleId)}::text[])
+        AND ${listedCondition(end)} AND NOT p.selection_candidate AND NOT p.backfill AND NOT p.suppress_original
+        AND s.participation_mode = 'editorial' AND s.tier <> 'EXCLUDE_MP' AND a.grouping_status = 'complete'
+        AND p.timeline_at >= ${start} AND p.timeline_at < ${end}`,
+  ]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const cited = issue.flatMap(({ entry }) => [entry, ...(entry.related ?? [])]);
+  const ids = new Set(cited.map((e) => e.itemId));
+  const facts = new Set(cited.map((e) => e.factId));
+  const stories = new Set(cited.map((e) => e.storyPublicId));
+  const flashes: EditionEntry[] = [];
+  for (const candidate of offered.sort((a, b) => b.priority - a.priority || a.articleId.localeCompare(b.articleId))) {
+    const row = byId.get(candidate.articleId);
+    if (!row || row.analysis_id !== candidate.analysisId || ids.has(row.id)) continue;
+    if (memory.keys.has(`a:${row.id}`) || memory.keys.has(factKeyOf(row))) continue;
+    if (row.fact_public_id && facts.has(row.fact_public_id)) continue;
+    if (row.story_public_id && stories.has(row.story_public_id)) continue;
+    if (row.story_id !== null && memory.stories.has(row.story_id)) continue;
+    const entry: DailyEntry = { ...reportEntry(row), title: candidate.title, summary: "", sources: 1, sourceRevision: row.revision };
+    flashes.push({ entry, category: row.category, tags: row.tags, storyId: row.story_id, sourceIds: new Set([row.source_id]),
+      authority: representativePriority(row), importance: candidate.priority, previous: null, mentions: new Set() });
+    ids.add(row.id);
+    facts.add(row.fact_public_id);
+    stories.add(row.story_public_id);
+    if (flashes.length === MODULE_FLASH_ENTRIES) break;
+  }
+  return flashes;
 }

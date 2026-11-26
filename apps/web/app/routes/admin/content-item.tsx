@@ -156,6 +156,12 @@ export default function ContentItem({ loaderData }: Route.ComponentProps) {
                       </div>
                       {an.title_zh && <div className="mt-2 font-medium text-ink">{an.title_zh}</div>}
                       {an.reason_zh && <div className="mt-1 text-ui-caption-lg leading-relaxed text-ink-3">{an.reason_zh}</div>}
+                      {an.attention && (
+                        <div className="mt-2 space-y-1 text-ui-caption-lg text-ink-3">
+                          <div>关注规则加分 +{an.attention.bonus} · 精选判断分 {an.attention.effectiveScore}</div>
+                          {an.attention.details?.map((match) => <div key={match.id}>{match.name} · 「{match.evidence}」</div>)}
+                        </div>
+                      )}
                       {an.receipts.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1.5 text-ui-caption-md">
                           {an.receipts.map((r) => (

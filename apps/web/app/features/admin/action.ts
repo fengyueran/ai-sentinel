@@ -16,7 +16,7 @@ function newKey() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function useAdminAction() {
+export function useAdminAction(csrf?: string) {
   const me = useAdminMe();
   const revalidator = useRevalidator();
   const [pending, setPending] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export function useAdminAction() {
           method,
           credentials: "same-origin",
           // A JSON content type with no body is refused, so commands without a body send neither.
-          headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), "x-csrf-token": me.csrf, "idempotency-key": key },
+          headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), "x-csrf-token": csrf ?? me.csrf, "idempotency-key": key },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         if (res.status === 401) {
@@ -61,7 +61,7 @@ export function useAdminAction() {
         setPending(null);
       }
     },
-    [me.csrf, revalidator],
+    [csrf, me.csrf, revalidator],
   );
 
   return { run, pending, busy: pending !== null || revalidator.state === "loading" };
