@@ -189,7 +189,7 @@ function normName(name: string): string {
 }
 
 export async function loadDirectory(): Promise<DirectoryResponse> {
-  const { totalRecords, topMeta, rawEntries } = parseArchive();
+  const { topMeta, rawEntries } = parseArchive();
 
   let starOverrides: Record<string, number> = {};
   try {

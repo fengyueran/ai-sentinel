@@ -19,9 +19,4 @@ export default defineWebModule({
   tabs: [
     { key: "leaderboard", to: "/leaderboard", label: "模型榜", icon: IconChart },
   ],
-  admin: {
-    content: [
-      { to: "/admin/monitor", label: "重置监控" },
-    ],
-  },
 });

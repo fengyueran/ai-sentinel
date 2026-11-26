@@ -1,7 +1,7 @@
 // Outbound HTTP for collectors, the image proxy and the paid APIs: SSRF guard, routing, limits.
 import net from "node:net";
 import { addAbortListener } from "node:events";
-import { Agent, Pool, ProxyAgent, fetch as undiciFetch, type Dispatcher } from "undici";
+import { Agent, Pool, ProxyAgent, fetch as undiciFetch, getGlobalDispatcher, type Dispatcher } from "undici";
 import { config } from "../config.ts";
 import { assertPublicUrl, guardedLookup } from "./url.ts";
 import { createEgressProxy, createEgressResolver, OUTBOUND_HTTP_OPTIONS } from "./egress-proxy.ts";
@@ -15,18 +15,20 @@ import { DEPLOYMENT, SITE } from "@aihot/site";
  * hosts, are connected here instead, so the
  * connect-time address check still applies. A name sent through the proxy is resolved through it too
  * (egress-proxy.ts), and the tunnel goes to the checked address. "direct" is for paid APIs called
- * straight (SocialData, Dajiala) and the site's own addresses. A listing fetch from a host in
- * PRIVATE_FEED_HOSTS is connected directly too.
+ * straight (Dajiala) and the site's own addresses. "direct-first" tries the proxy only if the
+ * first connection times out before the request. A listing fetch from a host in PRIVATE_FEED_HOSTS
+ * is connected directly too.
  */
-export type EgressRoute = "egress" | "direct";
+export type EgressRoute = "egress" | "direct" | "direct-first";
 
 let proxyAgent: ProxyAgent | null = null;
 let directAgent: Agent | null = null;
 let privateFeedAgent: Agent | null = null;
+let pinnedCurve: Agent | null = null;
 let resolveEgress: ReturnType<typeof createEgressResolver> | null = null;
 
 function egressResolver() {
-  return resolveEgress ??= createEgressResolver(config.egressProxyUrl!);
+  return resolveEgress ??= createEgressResolver(config.egressProxyUrl!, config.egressDnsUpstreams);
 }
 
 function hostOf(url: URL): string {
@@ -47,7 +49,7 @@ function destinationPool(origin: string | URL, options: object): Pool {
 
 function dispatcherFor(viaProxy: boolean, privateHost: boolean): Dispatcher | undefined {
   if (viaProxy) {
-    proxyAgent ??= createEgressProxy(config.egressProxyUrl!, egressResolver(), destinationPool);
+    proxyAgent ??= createEgressProxy(config.egressProxyUrl!, egressResolver(), destinationPool, config.egressPinDns);
     return proxyAgent;
   }
   if (config.allowPrivateNetworkFetch) return undefined;
@@ -61,6 +63,36 @@ function dispatcherFor(viaProxy: boolean, privateHost: boolean): Dispatcher | un
   // Direct connections resolve through the guarded lookup: the address actually dialled is checked.
   directAgent ??= new Agent({ ...OUTBOUND_HTTP_OPTIONS, connect: { lookup: guardedLookup as never }, factory: destinationPool });
   return directAgent;
+}
+
+/**
+ * Some government TLS stacks answer Node's preferred X25519 key share with a point OpenSSL refuses
+ * (ERR_SSL_BAD_ECPOINT, e.g. mzt.hunan.gov.cn): the page loads in a browser and in curl, and with
+ * the curve pinned to P-256. Node's "auto" curve list starts with X25519, so the same request is
+ * retried once on an agent that offers only P-256. Every browser still negotiates P-256, so pinning
+ * loses nothing.
+ */
+function pinnedCurveAgent(): Agent | undefined {
+  // With the private-network allowance on, requests already use undici's default agents and no
+  // address check runs; pinning a curve would silently re-introduce the check for those hosts.
+  if (config.allowPrivateNetworkFetch) return undefined;
+  pinnedCurve ??= new Agent({ ...OUTBOUND_HTTP_OPTIONS, connect: { lookup: guardedLookup as never, ecdhCurve: "prime256v1" }, factory: destinationPool });
+  return pinnedCurve;
+}
+
+/**
+ * The refused key share, read off the cause chain undici wraps it in. It can only come from the key
+ * exchange, before any request byte is sent, so the retry never replays a request a server has seen
+ * (a paid API would bill it twice). EPROTO is not matched: it also follows a request already sent.
+ */
+function brokenHandshake(error: unknown): boolean {
+  let cause: unknown = error;
+  for (let depth = 0; depth < 4 && cause; depth++) {
+    const code = (cause as { code?: string }).code;
+    if (code === "ERR_SSL_BAD_ECPOINT") return true;
+    cause = (cause as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 export interface GuardedFetchOptions {
@@ -119,7 +151,7 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
   // One budget includes DNS, every redirect and the body. Restarting it at each hop allowed a
   // nominal 20 s image request to occupy the API for minutes.
   const signal = AbortSignal.timeout(opts.timeoutMs ?? 20_000);
-  const route = opts.route ?? "egress";
+  let route = opts.route === "direct-first" ? "direct" : opts.route ?? "egress";
   const configuredHost = hostOf(new URL(input));
   const privateHosts = opts.privateFeedHost && config.privateFeedHosts.includes(configuredHost) ? [configuredHost] : [];
   const check = (target: string) => withinDeadline(assertPublicUrl(target, config.allowPrivateNetworkFetch,
@@ -137,13 +169,41 @@ export async function guardedFetch(input: string, opts: GuardedFetchOptions = {}
   let method = (opts.method ?? "GET").toUpperCase();
   let requestBody = opts.body;
   for (let hop = 0; ; hop++) {
-    const res = await undiciFetch(url, {
+    const viaProxy = proxied(url, route, privateHosts);
+    const privateHost = privateHosts.includes(hostOf(url));
+    const primary = dispatcherFor(viaProxy, privateHost);
+    const canSwitch = opts.route === "direct-first" && hop === 0 && proxied(url, "egress", privateHosts);
+    let requestStarted = false;
+    const dispatcher = canSwitch ? (primary ?? getGlobalDispatcher()).compose(dispatch => (options, handler) => {
+      const onRequestStart = handler.onRequestStart;
+      handler.onRequestStart = function (controller, context) {
+        requestStarted = true;
+        onRequestStart?.call(this, controller, context);
+      };
+      return dispatch(options, handler);
+    }) : primary;
+    const send = (dispatcher: Dispatcher | undefined) => undiciFetch(url, {
       method,
       headers: Object.fromEntries(headers),
       body: requestBody,
       redirect: "manual",
-      dispatcher: dispatcherFor(proxied(url, route, privateHosts), privateHosts.includes(hostOf(url))),
+      dispatcher,
       signal,
+    });
+    const res = await send(dispatcher).catch(async (error: unknown) => {
+      const cause = (error as { cause?: { code?: string } })?.cause;
+      // Fetch itself can try a new connection after a response (421). The dispatcher records
+      // that the first request started, even if the caller only sees the later connection error.
+      if (canSwitch && !requestStarted && !signal.aborted && cause?.code === "UND_ERR_CONNECT_TIMEOUT") {
+        route = "egress";
+        url = await check(url.href);
+        return send(dispatcherFor(true, false));
+      }
+      // Only a direct connection has a curve of its own to change, and only while the budget lasts:
+      // a retry on an aborted signal fails the same way and hides the original error.
+      const pinned = viaProxy || privateHost || signal.aborted || !brokenHandshake(error) ? undefined : pinnedCurveAgent();
+      if (!pinned) throw error;
+      return send(pinned);
     });
     if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.get("location")) {
       // Release the connection even when the next URL is refused or the redirect limit is reached.

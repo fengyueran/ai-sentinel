@@ -16,9 +16,7 @@ export default defineModule({
     { path: "leaderboard/sources/:key", file: "routes/leaderboard-source.tsx" },
     { path: "leaderboard/rules", file: "routes/leaderboard-rules.tsx" },
     { path: "leaderboard/:slug", file: "routes/leaderboard-model.tsx" },
-  ],
-  adminPages: [
-    { path: "admin/monitor", file: "routes/admin/monitor.tsx" },
+    { path: "monitor", file: "routes/admin/monitor.tsx", admin: true, nav: "重置监控" },
   ],
   apiPaths: [
     /^\/api\/site\/leaderboard\//,

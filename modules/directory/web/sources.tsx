@@ -29,6 +29,7 @@ export async function loader({ request }: { request: Request }) {
 
 export function meta() {
   return pageMeta({
+    locale: "zh",
     title: "信源导航",
     description: `${SITE.name} 精选 AI 信源导航：收录 900+ 个已评级 AI 网站、官方博客、独立作者、评测平台与工具，一键直达原站。`,
     path: "/directory",

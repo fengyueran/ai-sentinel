@@ -282,7 +282,7 @@ function rating(entry: RankingRow | null | undefined): number | null {
   return entry?.detail?.scoreVersion === SCORE_VERSION && entry.score !== null && Number.isFinite(entry.score) ? entry.score : null;
 }
 
-function modelRef(view: RunView, m: ModelRow): LbModelRef {
+function modelRef(m: ModelRow): LbModelRef {
   return {
     slug: m.slug,
     name: m.name,
@@ -302,7 +302,7 @@ export async function loadBoard(key: LeaderboardBoardKey): Promise<LbBoardRespon
       return {
         rank: e.rank,
         score: rating(e),
-        model: modelRef(view, m),
+        model: modelRef(m),
         sourceCount: e.detail?.sourceCount ?? 0,
         coverage: e.coverage ?? 0,
         price: view.prices.get(m.id) ?? null,
@@ -333,7 +333,7 @@ export async function providerMark(providerSlug: string): Promise<LbBrand | null
   }
   const best = (view.boards.get("overall")?.entries ?? [])
     .find((e) => view.pageSlugs.has(e.slug) && providerSlugOf(view.modelsById.get(e.model_id)!) === providerSlug);
-  return best ? modelRef(view, view.modelsById.get(best.model_id)!).brand : null;
+  return best ? modelRef(view.modelsById.get(best.model_id)!).brand : null;
 }
 
 /**
@@ -349,7 +349,7 @@ function pendingModels(view: RunView, board: BoardView): LbBoardResponse["pendin
   return candidates
     .filter((e) => e.rank <= 10 && !board.bySlug.has(e.slug))
     .map((e) => ({
-      model: modelRef(view, view.modelsById.get(e.model_id)!),
+      model: modelRef(view.modelsById.get(e.model_id)!),
       sources: new Set(units.filter((u) => view.evidence[`${u}:${e.slug}`]).map(sourceKeyOfUnit)).size,
     }));
 }
@@ -488,7 +488,7 @@ export async function loadModel(slug: string): Promise<LbModelDetail | null> {
   return {
     run: view.info,
     historical,
-    model: { ...modelRef(view, m), contextWindowTokens: m.context_window_tokens, weightsUrl: modelAccess(m).weightsUrl },
+    model: { ...modelRef(m), contextWindowTokens: m.context_window_tokens, weightsUrl: modelAccess(m).weightsUrl },
     price: view.prices.get(m.id) ?? null,
     overall: {
       rank: overallEntry?.rank ?? null,
@@ -535,7 +535,7 @@ function nearbyComparisons(view: RunView, board: BoardView, slug: string, rank: 
     const order = new Map(SOURCE_GROUPS.flatMap((g) => g.sources.map((s) => s.key)).map((k, i) => [k, i]));
     rows.sort((a, b) => (order.get(a.sourceKey) ?? 999) - (order.get(b.sourceKey) ?? 999));
     return {
-      model: modelRef(view, om),
+      model: modelRef(om),
       rank: other.rank,
       net: c.net,
       sharedWeight: c.shared,
@@ -660,7 +660,7 @@ export async function loadRulesData(): Promise<LbRulesData> {
 /** Models readers can see on a board (with its filters) that show a monogram because no mark matches them. */
 export async function unmarkedBoardModels(): Promise<string[]> {
   const view = await runView();
-  return [...view.pageSlugs].map((slug) => view.models.get(slug)).filter((m): m is ModelRow => !!m && !modelRef(view, m).brand.src).map((m) => m.name);
+  return [...view.pageSlugs].map((slug) => view.models.get(slug)).filter((m): m is ModelRow => !!m && !modelRef(m).brand.src).map((m) => m.name);
 }
 
 /** For the sitemap: every source page and every model page readers can open; none before a run is published. */

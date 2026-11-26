@@ -4,14 +4,14 @@ import { loadDirectory } from "../backend/read.ts";
 
 test("directory loads rated AI sources (1★~5★) and Top 10 priority portals with direct URLs", async () => {
   const data = await loadDirectory();
-  assert.equal(data.totalRecords, 922);
-  assert.equal(data.entries.length, 922);
-  assert.equal(data.ratedCount, 922);
+  assert.equal(data.totalRecords, 926);
+  assert.equal(data.entries.length, 926);
+  assert.equal(data.ratedCount, 926);
   assert.equal(data.starCounts["0"] ?? 0, 0);
   assert.equal(data.starCounts["1"], 6);
   assert.equal(data.starCounts["2"], 104);
   assert.equal(data.starCounts["3"], 431);
-  assert.equal(data.starCounts["4"], 337);
+  assert.equal(data.starCounts["4"], 341);
   assert.equal(data.starCounts["5"], 44);
   for (const entry of data.entries) {
     assert.ok(entry.stars >= 1, `entry ${entry.id} has stars ${entry.stars} < 1`);
