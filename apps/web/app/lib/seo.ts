@@ -33,7 +33,7 @@ const websiteRef = (locale: Locale) => ({ "@id": `${address("/", locale)}#websit
 
 export interface PageMetaInput {
   /** The page's language: an English page's address carries /en and its defaults are the site's English. */
-  locale: Locale;
+  locale?: Locale;
   title?: string | null;
   /** Use `title` verbatim as the document title (no " · <site>" suffix). */
   rawTitle?: boolean;
@@ -114,12 +114,13 @@ export function titleCacheSeconds(seconds: number, locale: Locale, indexableTitl
 
 export function pageMeta(input: PageMetaInput): MetaDescriptor[] {
   const base = siteUrl();
-  const english = input.locale === "en" ? ENGLISH : null;
+  const locale: Locale = input.locale ?? "zh";
+  const english = locale === "en" ? ENGLISH : null;
   const home = english?.homeTitle ?? HOME_TITLE;
   const title = input.title ? (input.rawTitle ? input.title : titled(input.title)) : home;
   const description = input.description ?? english?.description ?? SITE_DESCRIPTION;
-  const url = address(input.path, input.locale);
-  const image = input.image?.startsWith("http") ? input.image : `${base}${ogPath(input.image || "/og/site.png", input.locale)}`;
+  const url = address(input.path, locale);
+  const image = input.image?.startsWith("http") ? input.image : `${base}${ogPath(input.image || "/og/site.png", locale)}`;
   const tags: MetaDescriptor[] = [
     { title },
     { name: "description", content: description },
@@ -132,16 +133,16 @@ export function pageMeta(input: PageMetaInput): MetaDescriptor[] {
     { property: "og:image", content: image },
     { property: "og:image:width", content: "1200" },
     { property: "og:image:height", content: "630" },
-    { property: "og:locale", content: input.locale === "en" ? "en_US" : SITE.locale.replace("-", "_") },
+    { property: "og:locale", content: locale === "en" ? "en_US" : SITE.locale.replace("-", "_") },
     { name: "twitter:card", content: "summary_large_image" },
     { name: "twitter:title", content: input.title ?? home },
     { name: "twitter:description", content: description },
     { name: "twitter:image", content: image },
   ];
   // The Markdown versions are the Chinese pages'.
-  if (input.markdown && input.locale === "zh") tags.push({ tagName: "link", rel: "alternate", type: "text/markdown", href: `${base}${input.markdown}` });
+  if (input.markdown && locale === "zh") tags.push({ tagName: "link", rel: "alternate", type: "text/markdown", href: `${base}${input.markdown}` });
   // An English page whose own title is still Chinese (its words not translated yet) stays out of search until they are.
-  const noindex = input.noindex || waitingForTitle(input.locale, input.title);
+  const noindex = input.noindex || waitingForTitle(locale, input.title);
   if (noindex) tags.push({ name: "robots", content: input.nofollow ? "noindex, nofollow" : "noindex, follow" });
   else {
     // A page in both languages names both, the Chinese as the default, so search engines show readers their own.
@@ -184,7 +185,7 @@ export function organizationLd() {
   };
 }
 
-export function breadcrumbLd(items: Array<{ name: Text; path: string }>, locale: Locale) {
+export function breadcrumbLd(items: Array<{ name: Text; path: string }>, locale: Locale = "zh") {
   const t = translator(locale);
   return {
     "@context": "https://schema.org",
