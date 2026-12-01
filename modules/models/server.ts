@@ -57,13 +57,13 @@ export default defineServerModule({
       name: "monitor.tick",
       cron: `*/${CODEX_RESET_SCAN_MINUTES} * * * *`,
       run: () => monitorTick(),
-      when: () => Boolean(collecting() && credential("collectors", "SOCIALDATA_API_KEY")),
+      when: () => Boolean(collecting() && (credential("collectors", "SOCIALDATA_API_KEY") || process.env.TIBO_RSS_URL?.trim())),
     },
     {
       name: "monitor.lookback",
       cron: "40 4 * * *",
       run: () => monitorTick({ lookbackHours: 48 }),
-      when: () => Boolean(collecting() && credential("collectors", "SOCIALDATA_API_KEY")),
+      when: () => Boolean(collecting() && (credential("collectors", "SOCIALDATA_API_KEY") || process.env.TIBO_RSS_URL?.trim())),
     },
   ],
   http(app: FastifyInstance) {

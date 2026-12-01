@@ -2,12 +2,15 @@
 // context are stored before the cursor moves; recognition runs afterwards in publication order.
 // Incremental ten-minute scans overlap by fifteen minutes to include late-indexed replies.
 import { sql } from "@aihot/backend/db";
+import { credential } from "@aihot/backend/config";
 import type { CodexResetContextPost } from "@aihot/contracts/monitor";
 import { SITE } from "@aihot/site";
 import { shutdownSignal } from "@aihot/backend/jobs/queue";
 import { getTweet, searchTweets, tweetText, type SdTweet } from "@aihot/backend/providers/socialdata";
 import { ProviderRejectedError } from "@aihot/backend/providers/receipts";
 import { deliverContent } from "@aihot/backend/notify/deliver";
+import { fetchRss } from "@aihot/backend/sources/rss";
+import type { SourceRow } from "@aihot/backend/sources/types";
 import { applyRecognition } from "./assemble.ts";
 import { recognizePost, type ContextInput, type OpenEventInput } from "./recognize.ts";
 import { awaitingReviewCondition, bjIso, codexResetsSnapshot, MONITOR_PAGE_URL } from "./read.ts";
@@ -73,10 +76,51 @@ interface Cursor {
   backlog?: Array<{ next: string | null; stopAt: string | null; query?: string; beforeId?: string | null }>;
 }
 
+/** Fallback when SOCIALDATA_API_KEY is unset: read Tibo's posts from an RSS feed (e.g. private RSSHub). */
+async function collectPostsFromRss(rssUrl: string, started: Date): Promise<{ stored: number; pages: number }> {
+  const feed = await fetchRss({ id: "monitor-tibo-rss", name: "Tibo RSS", kind: "rss", config: { feedUrl: rssUrl }, cursor: null } as unknown as SourceRow, { force: true });
+  const cursor = (await getState<Cursor>("cursor")) ?? { sinceId: null };
+  const parsed: Array<{ id: string; text: string; publishedAt: Date; url: string }> = [];
+  for (const c of feed.candidates) {
+    const match = /(?:x\.com|twitter\.com)\/[^/]+\/status\/(\d+)/i.exec(c.url);
+    if (!match) continue;
+    const text = (c.bodyText || c.excerpt || c.title || "").trim();
+    if (!text || /^RT\s+@/i.test(text)) continue;
+    parsed.push({
+      id: match[1]!,
+      text,
+      publishedAt: c.publishedAt ? new Date(c.publishedAt) : started,
+      url: `https://x.com/${AUTHOR}/status/${match[1]!}`,
+    });
+  }
+  const unique = [...new Map(parsed.map((p) => [p.id, p])).values()];
+  const existing = unique.length
+    ? new Set((await sql<{ id: string }[]>`SELECT id FROM monitor_posts WHERE id = ANY(${unique.map((p) => p.id)}::text[])`).map((r) => r.id))
+    : new Set<string>();
+  let stored = 0;
+  for (const p of unique.sort((a, b) => (idGreater(a.id, b.id) ? 1 : -1))) {
+    if (existing.has(p.id)) continue;
+    await sql`
+      INSERT INTO monitor_posts (id, author, published_at, text, url, context, raw, origin)
+      VALUES (${p.id}, ${AUTHOR}, ${p.publishedAt}, ${p.text}, ${p.url}, ${sql.json([] as never)}, ${sql.json({ rssUrl, context: [] } as never)}, 'live')
+      ON CONFLICT (id) DO NOTHING`;
+    stored++;
+  }
+  const newest = unique.reduce<string | null>((m, p) => (!m || idGreater(p.id, m) ? p.id : m), cursor.sinceId);
+  const next: Cursor = { ...cursor, sinceId: newest, scannedThrough: started.toISOString() };
+  if (JSON.stringify(next) !== JSON.stringify(cursor)) await setState("cursor", next);
+  await touchWatermarks({ lastCollectedAt: started.toISOString() });
+  return { stored, pages: 1 };
+}
+
 /** Collects new posts (or a lookback window) and stores them before moving the cursor. */
 export async function collectPosts(opts: { lookbackHours?: number } = {}): Promise<{ stored: number; pages: number }> {
   const started = new Date();
   await touchWatermarks({ lastAttemptAt: started.toISOString() });
+  const rssUrl = process.env.TIBO_RSS_URL?.trim();
+  if (!credential("collectors", "SOCIALDATA_API_KEY") && rssUrl) {
+    return collectPostsFromRss(rssUrl, started);
+  }
   const cursor = (await getState<Cursor>("cursor")) ?? { sinceId: null };
   let covered = cursor.scannedThrough ? Date.parse(cursor.scannedThrough) : null;
   if (covered === null && cursor.sinceId && !opts.lookbackHours) {
